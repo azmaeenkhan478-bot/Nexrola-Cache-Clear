@@ -1,0 +1,6 @@
+{
+  "name": "Nexrola Cache Clear",
+  "description": "Nexrola Cache Clear — Premium Smart Cache Cleaner, RAM Boost, Storage Cache, Battery Monitor, and Advanced Genius AI Assistant.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
