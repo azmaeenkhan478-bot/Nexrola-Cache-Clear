@@ -49,7 +49,6 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.data.model.PermissionStatus
 import com.example.data.model.formatBytes
-import com.example.service.SmartCleanerAccessibilityService
 import com.example.service.SystemPermissionChecker
 import com.example.ui.components.AppDrawableIcon
 import com.example.ui.components.MetricGaugeArc
@@ -73,9 +72,8 @@ fun RamBoostScreen(
     val telemetry = LocalTelemetryColors.current
     val ram = ramState.ramInfo
     var showRestartDialog by remember { mutableStateOf(false) }
-    var showAccessibilityPrompt by remember { mutableStateOf(false) }
+    var showPowerGuideDialog by remember { mutableStateOf(false) }
     var restartFeedback by remember { mutableStateOf<String?>(null) }
-    val isSystemPowerConnected = permissions.hasAccessibilityAccess && SmartCleanerAccessibilityService.isConnected()
 
     val gaugeColor = when {
         ram.usagePercent >= 85 -> telemetry.critical
@@ -234,10 +232,7 @@ fun RamBoostScreen(
                         onClick = { showRestartDialog = true },
                         shape = RoundedCornerShape(18.dp),
                         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-                        border = BorderStroke(
-                            1.dp,
-                            if (isSystemPowerConnected) telemetry.cyanAccent.copy(alpha = 0.55f) else telemetry.warning.copy(alpha = 0.5f)
-                        ),
+                        border = BorderStroke(1.dp, telemetry.cyanAccent.copy(alpha = 0.55f)),
                         modifier = Modifier.testTag("ram_phone_restart_card")
                     ) {
                         Row(
@@ -249,7 +244,7 @@ fun RamBoostScreen(
                             Icon(
                                 imageVector = Icons.Filled.PowerSettingsNew,
                                 contentDescription = "Phone Restart",
-                                tint = if (isSystemPowerConnected) telemetry.cyanAccent else telemetry.warning,
+                                tint = telemetry.cyanAccent,
                                 modifier = Modifier.size(32.dp)
                             )
                             Spacer(modifier = Modifier.width(12.dp))
@@ -260,18 +255,14 @@ fun RamBoostScreen(
                                     fontWeight = FontWeight.Bold
                                 )
                                 Text(
-                                    text = if (isSystemPowerConnected) {
-                                        "RAM Boost ও ফোনের System Restart মেনু সরাসরি কানেক্টেড — ট্যাপ করলে RAM ফ্রি হয়ে Restart মেনু খুলবে।"
-                                    } else {
-                                        "সরাসরি ফোনের System Power/Restart মেনু চালু করতে Accessibility সার্ভিস অন করুন।"
-                                    },
+                                    text = "ট্যাপ করলে ব্যাকগ্রাউন্ড RAM অপ্টিমাইজ হয়ে ফোনের রিস্টার্ট ও পাওয়ার রিফ্রেশ গাইড চালু হবে।",
                                     style = MaterialTheme.typography.bodyMedium,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
                                 Spacer(modifier = Modifier.height(6.dp))
                                 StatusBadgeChip(
-                                    text = if (isSystemPowerConnected) "System Restart Ready" else "Enable Accessibility",
-                                    color = if (isSystemPowerConnected) telemetry.healthy else telemetry.warning
+                                    text = "RAM Boost + Restart Ready",
+                                    color = telemetry.healthy
                                 )
                             }
                         }
@@ -370,29 +361,17 @@ fun RamBoostScreen(
             icon = { Icon(Icons.Filled.PowerSettingsNew, contentDescription = null, tint = telemetry.cyanAccent) },
             title = { Text("Phone Restart & RAM Boost") },
             text = {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text(
-                        "ফোন Restart করলে ব্যাকগ্রাউন্ড RAM পুরোপুরি রিসেট হয়। \"Boost & Restart Phone\" চাপলে আগে RAM অপ্টিমাইজ হবে এবং ফোনের সিস্টেম Power/Restart মেনু ওপেন হবে।"
-                    )
-                    if (!isSystemPowerConnected) {
-                        Text(
-                            text = "নোট: সিস্টেম Restart মেনু খোলার জন্য Accessibility অনুমতি চালু থাকা দরকার।",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = telemetry.warning
-                        )
-                    }
-                }
+                Text(
+                    "\"Boost & Restart Phone\" চাপলে আগে ব্যাকগ্রাউন্ড RAM সম্পূর্ণ অপ্টিমাইজ হবে এবং এরপর ডিভাইস রিস্টার্ট নির্দেশনা ও Soft Refresh চালু হবে।"
+                )
             },
             confirmButton = {
                 Button(
                     onClick = {
                         showRestartDialog = false
-                        val opened = onPhoneRestart()
-                        if (opened) {
-                            restartFeedback = "RAM Boost সম্পন্ন — System Restart মেনু খোলা হয়েছে"
-                        } else {
-                            showAccessibilityPrompt = true
-                        }
+                        onPhoneRestart()
+                        restartFeedback = "RAM Boost সম্পন্ন! পাওয়ার বাটন চেপে Restart দিন"
+                        showPowerGuideDialog = true
                     },
                     modifier = Modifier.testTag("confirm_phone_restart_button")
                 ) {
@@ -417,35 +396,35 @@ fun RamBoostScreen(
         )
     }
 
-    if (showAccessibilityPrompt) {
+    if (showPowerGuideDialog) {
         AlertDialog(
-            onDismissRequest = { showAccessibilityPrompt = false },
-            icon = { Icon(Icons.Filled.Security, contentDescription = null, tint = telemetry.warning) },
-            title = { Text("Accessibility অনুমতি প্রয়োজন") },
+            onDismissRequest = { showPowerGuideDialog = false },
+            icon = { Icon(Icons.Filled.PowerSettingsNew, contentDescription = null, tint = telemetry.healthy) },
+            title = { Text("RAM Boost Complete — Restart Ready") },
             text = {
                 Text(
-                    "RAM Boost ইতিমধ্যেই চালানো হয়েছে! অ্যাপের ভেতর থেকে ফোনের System Restart / Power মেনু খুলতে Nexrola Cache Clear Accessibility সার্ভিস অন করুন।"
+                    "ব্যাকগ্রাউন্ড অ্যাপ ও RAM ক্যাশ পরিষ্কার করা হয়েছে। এখন আপনার ফোনের Power বাটন (অথবা Power + Volume Up) ২ সেকেন্ড চেপে ধরে \"Restart\" চাপুন।"
                 )
             },
             confirmButton = {
                 Button(
                     onClick = {
-                        showAccessibilityPrompt = false
-                        SystemPermissionChecker.openAccessibilitySettings(context)
+                        showPowerGuideDialog = false
+                        onRestartApp()
                     },
-                    modifier = Modifier.testTag("enable_accessibility_restart_button")
+                    modifier = Modifier.testTag("soft_restart_after_boost_button")
                 ) {
-                    Text("Enable Accessibility")
+                    Text("Soft Refresh App")
                 }
             },
             dismissButton = {
                 TextButton(
                     onClick = {
-                        showAccessibilityPrompt = false
-                        onRestartApp()
+                        showPowerGuideDialog = false
+                        SystemPermissionChecker.openSystemDeviceSettings(context)
                     }
                 ) {
-                    Text("Soft Refresh Instead")
+                    Text("Device Settings")
                 }
             }
         )

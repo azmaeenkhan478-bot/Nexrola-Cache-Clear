@@ -39,7 +39,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.filled.AccessibilityNew
 import androidx.compose.material.icons.filled.Apps
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.FolderOpen
@@ -480,21 +479,10 @@ fun PermissionRequestDialog(
                     }
                 )
 
-                PermissionRowCard(
-                    icon = Icons.Filled.AccessibilityNew,
-                    title = "3. Accessibility (Auto Clean)",
-                    subtitle = "Automatic Cache Cleaning-এর জন্য UI Automation অনুমতি।",
-                    isGranted = permissions.hasAccessibilityAccess,
-                    tag = "perm_accessibility_button",
-                    onAllow = {
-                        SystemPermissionChecker.openAccessibilitySettings(context)
-                    }
-                )
-
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
                     PermissionRowCard(
                         icon = Icons.Filled.Notifications,
-                        title = "4. Notifications (Optional)",
+                        title = "3. Notifications (Optional)",
                         subtitle = "ক্লিনিং প্রগ্রেস এবং ব্যাটারি অ্যালার্ট দেখাতে।",
                         isGranted = permissions.hasNotificationAccess,
                         tag = "perm_notification_button",

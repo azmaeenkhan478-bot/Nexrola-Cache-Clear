@@ -1,7 +1,5 @@
 <resources>
     <string name="app_name">Nexrola Cache Clear</string>
-    <string name="accessibility_service_label">Nexrola Auto Cache</string>
-    <string name="accessibility_service_description">Allows Smart Cleaner to assist with Automatic Cache Cleaning inside App Storage settings when initiated by the user.</string>
     <string name="dashboard_title">Device Dashboard</string>
     <string name="locked_hint">Permission দেওয়ার পর তথ্য দেখাবে</string>
     <string name="scan_and_clean">Scan &amp; Clean</string>

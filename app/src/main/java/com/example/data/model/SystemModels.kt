@@ -5,10 +5,9 @@ import android.graphics.drawable.Drawable
 data class PermissionStatus(
     val hasStorageAccess: Boolean = false,
     val hasUsageAccess: Boolean = false,
-    val hasAccessibilityAccess: Boolean = false,
     val hasNotificationAccess: Boolean = true
 ) {
-    /** Dashboard unlocks when Storage Access (core device access) & Usage Access (or core permissions) are granted. */
+    /** Dashboard unlocks when Storage Access & Usage Access are granted. */
     val isDashboardUnlocked: Boolean
         get() = hasStorageAccess && hasUsageAccess
 
@@ -16,9 +15,9 @@ data class PermissionStatus(
     val isSmartCacheUnlocked: Boolean
         get() = hasUsageAccess
 
-    /** Automatic Cache Cleaning requires Accessibility Service permission. */
+    /** Guided Automatic Cache Cleaning unlocks alongside Smart Cache (no Accessibility required). */
     val isAutoCleanUnlocked: Boolean
-        get() = hasUsageAccess && hasAccessibilityAccess
+        get() = hasUsageAccess
 }
 
 data class CleaningSettings(

@@ -65,7 +65,7 @@ object AutoCleanCoordinator {
             currentIndex = 0,
             cleanedBytes = 0L,
             statusMessage = if (mode == CleaningMode.AUTOMATIC) {
-                "${first.appName}-এর Settings খোলা হচ্ছে (Auto UI Automation)..."
+                "${first.appName}-এর Storage Settings খোলা হচ্ছে — Storage > Clear cache চেপে ফিরে আসুন..."
             } else {
                 "${first.appName}-এর Storage Settings খুলে Cache Clear করুন"
             }
@@ -99,7 +99,7 @@ object AutoCleanCoordinator {
         } else {
             _state.value = current.copy(
                 status = AutoCleanStepStatus.NEEDS_MANUAL_TAP,
-                statusMessage = "${item.appName}: স্বয়ংক্রিয়ভাবে Clear করা সম্ভব হয়নি — অনুগ্রহ করে নিজে Clear Cache চাপুন বা Skip করুন।"
+                statusMessage = "${item.appName}: Storage > Clear cache চেপে 'Cleared • Next' চাপুন।"
             )
         }
     }
@@ -181,7 +181,7 @@ object AutoCleanCoordinator {
         )
 
         if (current.mode == CleaningMode.AUTOMATIC) {
-            val stepDelay = if (current.turboMode) 350L else 850L
+            val stepDelay = if (current.turboMode) 300L else 650L
             scope.launch {
                 delay(stepDelay)
                 if (_state.value.status == AutoCleanStepStatus.RUNNING) {
@@ -194,7 +194,7 @@ object AutoCleanCoordinator {
 
     private fun scheduleWatchdog(context: Context, expectedPackage: String) {
         watchdogJob?.cancel()
-        val timeoutMs = if (_state.value.turboMode) 5500L else 7500L
+        val timeoutMs = if (_state.value.turboMode) 1200L else 1800L
         watchdogJob = scope.launch {
             delay(timeoutMs)
             val current = _state.value
@@ -204,9 +204,8 @@ object AutoCleanCoordinator {
             ) {
                 _state.value = current.copy(
                     status = AutoCleanStepStatus.NEEDS_MANUAL_TAP,
-                    statusMessage = "${current.currentItem?.appName}: অটোমেটিক বাটন পাওয়া যায়নি — অনুগ্রহ করে নিজে Clear Cache চাপুন, অথবা Smart Cleaner-এ ফিরে আসুন।"
+                    statusMessage = "${current.currentItem?.appName}: Storage > Clear cache চাপার পর নিচে 'Cleared • Next' চাপুন।"
                 )
-                bringAppToFront(context)
             }
         }
     }

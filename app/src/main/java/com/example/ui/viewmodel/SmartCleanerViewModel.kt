@@ -29,7 +29,6 @@ import com.example.data.model.formatBytes
 import com.example.data.repository.DeviceTelemetryContext
 import com.example.data.repository.SystemTelemetryRepository
 import com.example.service.AutoCleanCoordinator
-import com.example.service.SmartCleanerAccessibilityService
 import com.example.service.SystemPermissionChecker
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -365,7 +364,7 @@ class SmartCleanerViewModel(application: Application) : AndroidViewModel(applica
 
     fun boostAndTriggerPhoneRestart(): Boolean {
         boostRam()
-        return SmartCleanerAccessibilityService.triggerSystemPowerDialog()
+        return true
     }
 
     fun restartAppProcess(activityContext: Context) {

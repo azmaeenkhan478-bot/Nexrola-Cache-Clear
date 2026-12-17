@@ -21,7 +21,6 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.AccessibilityNew
 import androidx.compose.material.icons.filled.AutoFixHigh
 import androidx.compose.material.icons.filled.Bolt
 import androidx.compose.material.icons.filled.CheckCircle
@@ -143,7 +142,6 @@ fun SmartCacheScreen(
 
     var selectedTab by remember { mutableIntStateOf(0) }
     var showLargeOnly by remember { mutableStateOf(false) }
-    var showAccessibilityGateDialog by remember { mutableStateOf(false) }
 
     val displayedApps = remember(cacheState.allApps, cacheState.largeCacheApps, showLargeOnly) {
         if (showLargeOnly) cacheState.largeCacheApps else cacheState.allApps
@@ -209,13 +207,7 @@ fun SmartCacheScreen(
                                 Text("Manual", maxLines = 1)
                             }
                             Button(
-                                onClick = {
-                                    if (!permissions.isAutoCleanUnlocked) {
-                                        showAccessibilityGateDialog = true
-                                    } else {
-                                        onStartClean(CleaningMode.AUTOMATIC)
-                                    }
-                                },
+                                onClick = { onStartClean(CleaningMode.AUTOMATIC) },
                                 enabled = cacheState.selectedCount > 0 && !cacheState.isScanning,
                                 colors = ButtonDefaults.buttonColors(
                                     containerColor = MaterialTheme.colorScheme.primary
@@ -226,16 +218,12 @@ fun SmartCacheScreen(
                                     .testTag("automatic_clean_button")
                             ) {
                                 Icon(
-                                    imageVector = if (permissions.isAutoCleanUnlocked) {
-                                        Icons.Filled.AutoFixHigh
-                                    } else {
-                                        Icons.Filled.Lock
-                                    },
+                                    imageVector = Icons.Filled.AutoFixHigh,
                                     contentDescription = null,
                                     modifier = Modifier.size(18.dp)
                                 )
                                 Spacer(modifier = Modifier.width(6.dp))
-                                Text("Automatic Clean", maxLines = 1)
+                                Text("Guided Auto Clean", maxLines = 1)
                             }
                         }
                     }
@@ -587,70 +575,11 @@ fun SmartCacheScreen(
                                     }
                                 }
                             }
-                            item {
-                                Card(
-                                    onClick = { SystemPermissionChecker.openAccessibilitySettings(context) },
-                                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-                                    border = BorderStroke(1.dp, telemetry.cardBorder)
-                                ) {
-                                    Row(
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .padding(16.dp),
-                                        verticalAlignment = Alignment.CenterVertically
-                                    ) {
-                                        Icon(Icons.Filled.Settings, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
-                                        Spacer(modifier = Modifier.width(12.dp))
-                                        Column(modifier = Modifier.weight(1f)) {
-                                            Text("Accessibility Service Settings", style = MaterialTheme.typography.titleMedium)
-                                            Text(
-                                                text = if (permissions.isAutoCleanUnlocked) "Enabled — Automatic Clean Active" else "Disabled — Tap to Enable",
-                                                style = MaterialTheme.typography.bodyMedium,
-                                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                                            )
-                                        }
-                                    }
-                                }
-                            }
                         }
                     }
                 }
             }
         }
-    }
-
-    // Accessibility Gate Dialog
-    if (showAccessibilityGateDialog) {
-        AlertDialog(
-            onDismissRequest = { showAccessibilityGateDialog = false },
-            icon = { Icon(Icons.Filled.AccessibilityNew, contentDescription = null, tint = telemetry.warning) },
-            title = { Text("Accessibility Permission Locked") },
-            text = {
-                Text(
-                    "Automatic Mode-এ অ্যাপ নিজে একের পর এক App Settings খুলে Cache Clear করবে। এজন্য Accessibility Permission চালু করা আবশ্যক। আপনি চাইলে Manual Mode-ও ব্যবহার করতে পারেন।"
-                )
-            },
-            confirmButton = {
-                Button(
-                    onClick = {
-                        showAccessibilityGateDialog = false
-                        SystemPermissionChecker.openAccessibilitySettings(context)
-                    }
-                ) {
-                    Text("Accessibility চালু করুন")
-                }
-            },
-            dismissButton = {
-                TextButton(
-                    onClick = {
-                        showAccessibilityGateDialog = false
-                        onStartClean(CleaningMode.MANUAL)
-                    }
-                ) {
-                    Text("Manual Clean ব্যবহার করুন")
-                }
-            }
-        )
     }
 
     // Cleaning Progress / Fallback / Result Dialog

@@ -45,7 +45,6 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.AccessibilityNew
 import androidx.compose.material.icons.filled.BatteryChargingFull
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.FolderOpen
@@ -447,8 +446,7 @@ fun SequentialPermissionScreen(
             when {
                 !permissions.hasStorageAccess -> 0
                 !permissions.hasUsageAccess -> 1
-                !permissions.hasAccessibilityAccess -> 2
-                else -> 3
+                else -> 2
             }
         )
     }
@@ -463,10 +461,6 @@ fun SequentialPermissionScreen(
             1 -> if (permissions.hasUsageAccess) {
                 delay(350L)
                 currentStep = 2
-            }
-            2 -> if (permissions.hasAccessibilityAccess) {
-                delay(350L)
-                currentStep = 3
             }
         }
     }
@@ -516,12 +510,12 @@ fun SequentialPermissionScreen(
                 )
                 Spacer(modifier = Modifier.height(14.dp))
 
-                // 4-step animated progress indicator
+                // 3-step animated progress indicator
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    repeat(4) { step ->
+                    repeat(3) { step ->
                         val active = step <= currentStep
                         Box(
                             modifier = Modifier
@@ -537,7 +531,7 @@ fun SequentialPermissionScreen(
                 }
                 Spacer(modifier = Modifier.height(8.dp))
                 Text(
-                    text = "Permission ${currentStep + 1} of 4",
+                    text = "Permission ${currentStep + 1} of 3",
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -614,33 +608,8 @@ fun SequentialPermissionScreen(
                             onSecondaryClick = { currentStep = 2 }
                         )
 
-                        2 -> PermissionStepCard(
-                            stepTitle = "Step 3: Automatic Cache Clear পারমিশন",
-                            badge = "Accessibility Automation",
-                            icon = Icons.Filled.AccessibilityNew,
-                            accent = telemetry.warning,
-                            description = "ক্যাশ ক্লিয়ার অটোমেটিক করার জন্য Accessibility পারমিশন দিন। এটি চালু থাকলে Nexrola নিজে একের পর এক অ্যাপের Settings খুলে Cache Clear করবে।",
-                            previewChips = listOf(
-                                "Auto UI Cache Clear",
-                                "Turbo Speed Cleaning",
-                                "Hands-Free Queue"
-                            ),
-                            isGranted = permissions.hasAccessibilityAccess,
-                            primaryButtonText = if (permissions.hasAccessibilityAccess) "OK • Next" else "Allow Auto Cache Clear",
-                            primaryTag = "seq_perm_step3_btn",
-                            onPrimaryClick = {
-                                if (permissions.hasAccessibilityAccess) {
-                                    currentStep = 3
-                                } else {
-                                    SystemPermissionChecker.openAccessibilitySettings(context)
-                                }
-                            },
-                            secondaryButtonText = "Manual Mode-এ চলুন • Next",
-                            onSecondaryClick = { currentStep = 3 }
-                        )
-
                         else -> PermissionStepCard(
-                            stepTitle = "Step 4: Battery Level ও Power Monitor",
+                            stepTitle = "Step 3: Battery Level ও Power Monitor",
                             badge = "Battery Telemetry",
                             icon = Icons.Filled.BatteryChargingFull,
                             accent = telemetry.healthy,
