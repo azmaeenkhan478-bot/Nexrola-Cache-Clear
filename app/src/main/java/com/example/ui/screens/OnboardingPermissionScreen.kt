@@ -94,6 +94,7 @@ import com.example.data.model.RamInfo
 import com.example.data.model.StorageOverview
 import com.example.data.model.formatBytes
 import com.example.service.SystemPermissionChecker
+import com.example.ui.components.RestrictedSettingsUsageCard
 import com.example.ui.components.StatusBadgeChip
 import com.example.ui.theme.LocalTelemetryColors
 import kotlinx.coroutines.delay
@@ -584,15 +585,14 @@ fun SequentialPermissionScreen(
                         )
 
                         1 -> PermissionStepCard(
-                            stepTitle = "Step 2: Smart Cache ও RAM Cache পারমিশন",
-                            badge = "Usage Access",
+                            stepTitle = "Step 2: Exact Cache Size (Optional)",
+                            badge = "Optional • Usage Access",
                             icon = Icons.Filled.QueryStats,
                             accent = MaterialTheme.colorScheme.secondary,
-                            description = "ফোনের প্রতিটি অ্যাপে কত MB/GB Cache জমে আছে এবং কোন অ্যাপগুলো RAM ব্যবহার করছে তা স্ক্যান করতে Usage Access অনুমতি দিন।",
+                            description = "প্রতিটি অ্যাপের exact MB/GB Cache দেখতে Usage Access দিতে পারেন। ফোনে \"App was denied access\" দেখালে নিচের গাইড দেখুন অথবা সরাসরি Skip করে Guided Mode-এ চলুন।",
                             previewChips = listOf(
-                                "Per-App Cache GB/MB",
-                                "Large Cache Apps",
-                                "App Memory Usage"
+                                "Per-App Cache MB/GB",
+                                "Guided Auto Clean (No Wait)"
                             ),
                             isGranted = permissions.hasUsageAccess,
                             primaryButtonText = if (permissions.hasUsageAccess) "OK • Next" else "Allow Usage Access",
@@ -604,8 +604,21 @@ fun SequentialPermissionScreen(
                                     SystemPermissionChecker.openUsageAccessSettings(context)
                                 }
                             },
-                            secondaryButtonText = "Later (Cache Locked থাকবে)",
-                            onSecondaryClick = { currentStep = 2 }
+                            secondaryButtonText = "Skip • Guided Mode-এ চলুন",
+                            onSecondaryClick = { currentStep = 2 },
+                            helperContent = if (!permissions.hasUsageAccess) {
+                                {
+                                    RestrictedSettingsUsageCard(
+                                        onOpenAppInfo = {
+                                            SystemPermissionChecker.openAppSettings(context, context.packageName)
+                                        },
+                                        onOpenUsageAccess = {
+                                            SystemPermissionChecker.openUsageAccessSettings(context)
+                                        },
+                                        showUsageButton = false
+                                    )
+                                }
+                            } else null
                         )
 
                         else -> PermissionStepCard(
@@ -663,7 +676,8 @@ private fun PermissionStepCard(
     primaryTag: String,
     onPrimaryClick: () -> Unit,
     secondaryButtonText: String?,
-    onSecondaryClick: () -> Unit
+    onSecondaryClick: () -> Unit,
+    helperContent: (@Composable () -> Unit)? = null
 ) {
     val telemetry = LocalTelemetryColors.current
     Card(
@@ -740,6 +754,11 @@ private fun PermissionStepCard(
                         }
                     }
                 }
+            }
+
+            if (helperContent != null) {
+                Spacer(modifier = Modifier.height(14.dp))
+                helperContent()
             }
 
             Spacer(modifier = Modifier.height(22.dp))

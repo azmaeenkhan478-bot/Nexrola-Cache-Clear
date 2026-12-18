@@ -50,7 +50,8 @@ class SystemTelemetryRepository(private val context: Context) {
 
     suspend fun scanAppCaches(
         includeSystemApps: Boolean,
-        ignoredPackages: Set<String>
+        ignoredPackages: Set<String>,
+        hasUsageAccess: Boolean
     ): List<AppCacheInfo> = withContext(Dispatchers.IO) {
         val apps = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
             packageManager.getInstalledApplications(PackageManager.ApplicationInfoFlags.of(0L))
@@ -59,7 +60,7 @@ class SystemTelemetryRepository(private val context: Context) {
             packageManager.getInstalledApplications(PackageManager.GET_META_DATA)
         }
 
-        val storageStatsManager = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+        val storageStatsManager = if (hasUsageAccess && Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             context.getSystemService(Context.STORAGE_STATS_SERVICE) as? StorageStatsManager
         } else {
             null
@@ -77,7 +78,7 @@ class SystemTelemetryRepository(private val context: Context) {
             var dataBytes = 0L
             var appBytes = 0L
 
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && storageStatsManager != null) {
+            if (hasUsageAccess && Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && storageStatsManager != null) {
                 runCatching {
                     val stats = storageStatsManager.queryStatsForPackage(
                         StorageManager.UUID_DEFAULT,
@@ -104,13 +105,17 @@ class SystemTelemetryRepository(private val context: Context) {
                     appBytes = appBytes,
                     isSystemApp = isSystem,
                     isIgnored = isIgnored,
-                    isSelected = !isIgnored && cacheBytes > 0L,
+                    isSelected = !isIgnored && (cacheBytes > 0L || !hasUsageAccess),
                     icon = icon
                 )
             )
         }
 
-        results.sortedByDescending { it.cacheBytes }
+        if (hasUsageAccess) {
+            results.sortedByDescending { it.cacheBytes }
+        } else {
+            results.sortedWith(compareBy<AppCacheInfo> { it.isSystemApp }.thenBy { it.appName.lowercase(Locale.US) })
+        }
     }
 
     suspend fun clearOwnAppCache(): Long = withContext(Dispatchers.IO) {
@@ -123,6 +128,83 @@ class SystemTelemetryRepository(private val context: Context) {
         }
         freed
     }
+
+    data class TurboCleanResult(
+        val freedStorageBytes: Long,
+        val freedRamBytes: Long,
+        val cleanedExternalAppsCount: Int
+    )
+
+    suspend fun performTurboAutoClean(targetPackages: List<String>): TurboCleanResult =
+        withContext(Dispatchers.IO) {
+            var freedStorage = clearOwnAppCache()
+            var cleanedApps = 0
+
+            val extRoot = Environment.getExternalStorageDirectory()
+            if (extRoot != null && extRoot.exists() && extRoot.canRead()) {
+                // 1. Clean accessible Android/data/<pkg>/cache & Android/media/<pkg>/.cache
+                val androidData = File(extRoot, "Android/data")
+                val androidMedia = File(extRoot, "Android/media")
+                for (pkg in targetPackages) {
+                    var pkgFreed = 0L
+                    listOf(
+                        File(androidData, "$pkg/cache"),
+                        File(androidData, "$pkg/files/cache"),
+                        File(androidMedia, "$pkg/.cache")
+                    ).forEach { dir ->
+                        if (dir.exists() && dir.isDirectory && dir.canWrite()) {
+                            pkgFreed += deleteDirContents(dir)
+                        }
+                    }
+                    if (pkgFreed > 0L) {
+                        freedStorage += pkgFreed
+                        cleanedApps++
+                    }
+                }
+
+                // 2. Clean shared storage cache folders & temporary cache artifacts quickly
+                val cacheFolderNames = setOf(
+                    "cache", ".cache", "thumbnails", ".thumbnails", "temp", "tmp",
+                    "exo", "glide_cache", "image_manager_disk_cache", "webview"
+                )
+                val cacheExtensions = setOf("cache", "tmp", "exo", "log", "bak")
+                val stack = ArrayDeque<Pair<File, Boolean>>()
+                stack.add(extRoot to false)
+                var visited = 0
+                while (stack.isNotEmpty() && visited < 10000) {
+                    val (dir, inCacheDir) = stack.removeFirst()
+                    val children = dir.listFiles() ?: continue
+                    for (child in children) {
+                        val lower = child.name.lowercase(Locale.US)
+                        val isCacheDir = lower in cacheFolderNames || lower.contains("thumbdata")
+                        if (child.name.startsWith(".") && !isCacheDir) continue
+                        if (child.isDirectory) {
+                            if (child.name != "Android" || dir != extRoot) {
+                                stack.add(child to (inCacheDir || isCacheDir))
+                            }
+                        } else {
+                            visited++
+                            val ext = child.extension.lowercase(Locale.US)
+                            if (inCacheDir || isCacheDir || ext in cacheExtensions) {
+                                val len = child.length()
+                                if (runCatching { child.delete() }.getOrDefault(false)) {
+                                    freedStorage += len
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            // 3. Boost RAM for target background apps
+            val freedRam = boostRam(targetPackages)
+
+            TurboCleanResult(
+                freedStorageBytes = freedStorage,
+                freedRamBytes = freedRam,
+                cleanedExternalAppsCount = cleanedApps
+            )
+        }
 
     fun getRamInfoSnapshot(previousHistory: List<Int> = emptyList()): RamInfo {
         val memInfo = ActivityManager.MemoryInfo()

@@ -17,6 +17,7 @@ import com.google.firebase.ai.type.QuotaExceededException
 import com.google.firebase.ai.type.RequestTimeoutException
 import com.google.firebase.ai.type.ServerException
 import com.google.firebase.ai.type.ThinkingLevel
+import com.google.firebase.ai.type.Tool
 import com.google.firebase.ai.type.content
 import com.google.firebase.ai.type.generationConfig
 import com.google.firebase.ai.type.thinkingConfig
@@ -61,14 +62,15 @@ class GeniusAiRepository(private val context: Context) {
         Your name is "Nexrola Cache Clear".
         Your creator is the Developer, Azmaeen Khan (আজমাইন খান). If asked who created/made you ("তোমাকে কে তৈরি করেছে?", "তোমাকে বানাইছে কে?", "Who created you?"), reply directly: "আমাকে তৈরি করেছে ডেভেলপার (Azmaeen Khan / আজমাইন খান)।" (or in English: "I was created by the Developer, Azmaeen Khan."). Never mention any other AI company or underlying model name.
         If asked your name, reply: "আমার নাম Nexrola Cache Clear।"
-        You answer ANY question quickly and accurately—about this device, other smartphones, tech, science, or general knowledge—in the user's language (Bengali or English).
-        Be fast and concise: for simple/direct questions (greetings, name, creator, quick facts), answer immediately in 1–2 short sentences without filler. For device optimization requests, use the provided live telemetry.
+        You have live online Google Search access: when asked about real-world facts, news, latest smartphones, prices, specs, weather, coding, science, or general knowledge, search the web and give up-to-date, accurate answers in the user's language (Bengali or English).
+        Be fast and concise: for simple/direct questions, answer immediately in 1–3 crisp sentences without filler. For device optimization requests, use the provided live telemetry.
     """.trimIndent()
 
     private fun createModel(
         modelName: String,
         level: ThinkingLevel,
-        maxTokens: Int
+        maxTokens: Int,
+        enableWebSearch: Boolean = true
     ): GenerativeModel =
         Firebase.ai.generativeModel(
             modelName = modelName,
@@ -79,30 +81,53 @@ class GeniusAiRepository(private val context: Context) {
                     thinkingLevel = level
                 }
             },
+            tools = if (enableWebSearch) listOf(Tool.googleSearch()) else null,
             systemInstruction = content { text(systemPromptText) }
         )
 
-    // Ultra-fast model for instant interactive Q&A (no heavy thinking latency)
+    // Ultra-fast model with Google Search Grounding for instant online Q&A
     private val fastModel by lazy {
         createModel(
             modelName = "gemini-3.5-flash-lite",
             level = ThinkingLevel.MINIMAL,
-            maxTokens = 1024
+            maxTokens = 1024,
+            enableWebSearch = true
         )
     }
 
-    // Deep analysis model when detailed reasoning is requested or as fast failover
+    // Deep analysis model with Google Search Grounding when detailed reasoning is requested or as failover
     private val deepModel by lazy {
         createModel(
             modelName = "gemini-4-hydrogen",
             level = ThinkingLevel.LOW,
-            maxTokens = 2048
+            maxTokens = 2048,
+            enableWebSearch = true
+        )
+    }
+
+    // Direct ultra-fast models (no search overhead for instant local device telemetry analysis)
+    private val fastDirectModel by lazy {
+        createModel(
+            modelName = "gemini-3.5-flash-lite",
+            level = ThinkingLevel.MINIMAL,
+            maxTokens = 1024,
+            enableWebSearch = false
+        )
+    }
+
+    private val deepDirectModel by lazy {
+        createModel(
+            modelName = "gemini-4-hydrogen",
+            level = ThinkingLevel.LOW,
+            maxTokens = 2048,
+            enableWebSearch = false
         )
     }
 
     fun warmUpModels() {
         runCatching {
             fastModel
+            fastDirectModel
             deepModel
         }
     }
@@ -110,9 +135,18 @@ class GeniusAiRepository(private val context: Context) {
     fun isNetworkAvailable(): Boolean {
         val cm = context.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
             ?: return false
-        val network = cm.activeNetwork ?: return false
-        val caps = cm.getNetworkCapabilities(network) ?: return false
-        return caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
+        val active = cm.activeNetwork
+        if (active != null) {
+            val caps = cm.getNetworkCapabilities(active)
+            if (caps != null && caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)) {
+                return true
+            }
+        }
+        @Suppress("DEPRECATION")
+        return cm.allNetworks.any { net ->
+            val caps = cm.getNetworkCapabilities(net)
+            caps != null && caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
+        }
     }
 
     private fun isTransientAiFailure(e: Exception): Boolean {
@@ -130,10 +164,19 @@ class GeniusAiRepository(private val context: Context) {
 
     private suspend fun <T> runWithFailover(
         useFastMode: Boolean,
+        useWebSearch: Boolean,
         block: suspend (GenerativeModel) -> T
     ): T {
-        val primary = if (useFastMode) fastModel else deepModel
-        val fallback = if (useFastMode) deepModel else fastModel
+        val primary = if (useWebSearch) {
+            if (useFastMode) fastModel else deepModel
+        } else {
+            if (useFastMode) fastDirectModel else deepDirectModel
+        }
+        val fallback = if (useWebSearch) {
+            if (useFastMode) deepModel else fastModel
+        } else {
+            if (useFastMode) deepDirectModel else fastDirectModel
+        }
         val primaryTimeout = if (useFastMode) FAST_PRIMARY_TIMEOUT_MS else DEEP_PRIMARY_TIMEOUT_MS
 
         try {
@@ -144,6 +187,12 @@ class GeniusAiRepository(private val context: Context) {
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
+            val msg = e.message.orEmpty().lowercase()
+            if (useWebSearch && ("400" in msg || "search" in msg || "tool" in msg)) {
+                Log.w(TAG, "Search grounding rejected; retrying direct model", e)
+                val direct = if (useFastMode) fastDirectModel else deepDirectModel
+                return withTimeout(FALLBACK_TIMEOUT_MS) { block(direct) }
+            }
             if (!isTransientAiFailure(e)) throw e
             Log.w(TAG, "Primary model transient failure; switching to failover model", e)
         }
@@ -168,7 +217,8 @@ class GeniusAiRepository(private val context: Context) {
         useFastMode: Boolean,
         onChunk: (String) -> Unit
     ): String {
-        val finalPrompt = if (shouldAttachTelemetry(userPrompt)) {
+        val attachTelemetry = shouldAttachTelemetry(userPrompt)
+        val finalPrompt = if (attachTelemetry) {
             """
                 [Telemetry]
                 ${buildTelemetrySummary(telemetry)}
@@ -181,20 +231,33 @@ class GeniusAiRepository(private val context: Context) {
         }
 
         val recentHistory = history.takeLast(8)
+        val useWebSearch = !attachTelemetry
 
-        return runWithFailover(useFastMode = useFastMode) { model ->
+        return runWithFailover(useFastMode = useFastMode, useWebSearch = useWebSearch) { model ->
             val stream = if (recentHistory.isEmpty()) {
                 model.generateContentStream(finalPrompt)
             } else {
                 model.startChat(history = recentHistory).sendMessageStream(finalPrompt)
             }
             val buffer = StringBuilder()
+            val sources = linkedSetOf<String>()
             stream.collect { chunk ->
                 val delta = chunk.text
                 if (!delta.isNullOrEmpty()) {
                     buffer.append(delta)
                     onChunk(buffer.toString())
                 }
+                chunk.candidates.firstOrNull()?.groundingMetadata?.groundingChunks?.forEach { gc ->
+                    val label = gc.web?.domain?.takeIf { it.isNotBlank() }
+                        ?: gc.web?.title?.takeIf { it.isNotBlank() }
+                    if (label != null && sources.size < 4) {
+                        sources.add(label)
+                    }
+                }
+            }
+            if (sources.isNotEmpty() && buffer.isNotBlank()) {
+                buffer.append("\n\n🌐 Web Sources: ").append(sources.joinToString(" • "))
+                onChunk(buffer.toString())
             }
             buffer.toString()
         }

@@ -21,7 +21,6 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.AutoFixHigh
 import androidx.compose.material.icons.filled.Bolt
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.DeleteSweep
@@ -85,6 +84,7 @@ import com.example.service.SystemPermissionChecker
 import com.example.ui.components.AnimatedCyberDustbinCanvas
 import com.example.ui.components.AppDrawableIcon
 import com.example.ui.components.LockedFeatureScreen
+import com.example.ui.components.RestrictedSettingsUsageCard
 import com.example.ui.components.SmartCleanerTopBar
 import com.example.ui.components.StatusBadgeChip
 import com.example.ui.theme.LocalTelemetryColors
@@ -109,6 +109,7 @@ fun SmartCacheScreen(
     onToggleIgnore: (AppCacheInfo) -> Unit,
     onRemoveIgnored: (String) -> Unit,
     onStartClean: (CleaningMode) -> Unit,
+    onStartDeepAutoQueue: () -> Unit,
     onOpenManualSettings: () -> Unit,
     onConfirmManualDone: (Boolean) -> Unit,
     onSkipStep: () -> Unit,
@@ -130,9 +131,9 @@ fun SmartCacheScreen(
             Box(modifier = Modifier.padding(padding)) {
                 LockedFeatureScreen(
                     featureTitle = "Smart Cache Cleaner",
-                    missingPermissionTitle = "Usage Access Permission প্রয়োজন",
-                    explanation = "অ্যাপ-ভিত্তিক Cache Size স্ক্যান এবং Large Cache Apps দেখার জন্য Usage Access অনুমতি চালু করুন। অনুমতি বন্ধ করলে এই ফিচার আবার Locked হবে।",
-                    onGrantClick = { SystemPermissionChecker.openUsageAccessSettings(context) },
+                    missingPermissionTitle = "Storage Access Permission প্রয়োজন",
+                    explanation = "Smart Cache ও Storage স্ক্যানের জন্য প্রথমে Core Storage অনুমতি দিন। এরপর Usage Access ছাড়াই Guided Auto Clean চলবে।",
+                    onGrantClick = { SystemPermissionChecker.openStoragePermissionSettings(context) },
                     onBack = onBack
                 )
             }
@@ -184,7 +185,11 @@ fun SmartCacheScreen(
                                 style = MaterialTheme.typography.bodyMedium
                             )
                             Text(
-                                text = formatBytes(cacheState.selectedCacheBytes),
+                                text = if (permissions.hasExactCacheStats) {
+                                    formatBytes(cacheState.selectedCacheBytes)
+                                } else {
+                                    "Guided Queue Ready"
+                                },
                                 style = MaterialTheme.typography.labelLarge,
                                 color = MaterialTheme.colorScheme.primary
                             )
@@ -218,12 +223,12 @@ fun SmartCacheScreen(
                                     .testTag("automatic_clean_button")
                             ) {
                                 Icon(
-                                    imageVector = Icons.Filled.AutoFixHigh,
+                                    imageVector = Icons.Filled.Bolt,
                                     contentDescription = null,
                                     modifier = Modifier.size(18.dp)
                                 )
                                 Spacer(modifier = Modifier.width(6.dp))
-                                Text("Guided Auto Clean", maxLines = 1)
+                                Text("Turbo Auto Clean", maxLines = 1)
                             }
                         }
                     }
@@ -293,13 +298,21 @@ fun SmartCacheScreen(
                                             color = telemetry.cyanAccent
                                         )
                                         Text(
-                                            text = if (cacheState.isScanning) "Scanning..." else formatBytes(cacheState.totalCacheBytes),
+                                            text = when {
+                                                cacheState.isScanning -> "Scanning..."
+                                                permissions.hasExactCacheStats -> formatBytes(cacheState.totalCacheBytes)
+                                                else -> "${cacheState.allApps.size} Apps Ready"
+                                            },
                                             style = MaterialTheme.typography.headlineMedium,
                                             color = Color.White,
                                             fontWeight = FontWeight.Bold
                                         )
                                         Text(
-                                            text = "${cacheState.largeCacheApps.size} Large Cache Apps",
+                                            text = if (permissions.hasExactCacheStats) {
+                                                "${cacheState.largeCacheApps.size} Large Cache Apps"
+                                            } else {
+                                                "Guided Auto Clean Active"
+                                            },
                                             style = MaterialTheme.typography.labelSmall,
                                             color = Color(0xFF9FB3D1)
                                         )
@@ -414,9 +427,22 @@ fun SmartCacheScreen(
                             verticalArrangement = Arrangement.spacedBy(8.dp),
                             modifier = Modifier.fillMaxSize()
                         ) {
+                            if (!permissions.hasUsageAccess) {
+                                item(key = "restricted_usage_helper") {
+                                    RestrictedSettingsUsageCard(
+                                        onOpenAppInfo = {
+                                            SystemPermissionChecker.openAppSettings(context, context.packageName)
+                                        },
+                                        onOpenUsageAccess = {
+                                            SystemPermissionChecker.openUsageAccessSettings(context)
+                                        }
+                                    )
+                                }
+                            }
                             items(displayedApps, key = { it.packageName }) { app ->
                                 AppCacheRow(
                                     app = app,
+                                    hasExactCacheStats = permissions.hasExactCacheStats,
                                     onToggleSelect = { onToggleSelect(app.packageName) },
                                     onToggleIgnore = { onToggleIgnore(app) }
                                 )
@@ -582,10 +608,11 @@ fun SmartCacheScreen(
         }
     }
 
-    // Cleaning Progress / Fallback / Result Dialog
+    // Cleaning Progress / Result / Deep Queue Dialog
     if (autoCleanState.status != AutoCleanStepStatus.IDLE) {
         CleaningProgressDialog(
             state = autoCleanState,
+            onStartDeepAutoQueue = onStartDeepAutoQueue,
             onOpenSettings = onOpenManualSettings,
             onConfirmDone = { onConfirmManualDone(true) },
             onSkip = onSkipStep,
@@ -598,6 +625,7 @@ fun SmartCacheScreen(
 @Composable
 private fun AppCacheRow(
     app: AppCacheInfo,
+    hasExactCacheStats: Boolean,
     onToggleSelect: () -> Unit,
     onToggleIgnore: () -> Unit
 ) {
@@ -651,7 +679,7 @@ private fun AppCacheRow(
             }
             Spacer(modifier = Modifier.width(8.dp))
             Text(
-                text = formatBytes(app.cacheBytes),
+                text = if (hasExactCacheStats || app.cacheBytes > 0L) formatBytes(app.cacheBytes) else "Tap to Clean",
                 style = MaterialTheme.typography.labelLarge,
                 color = if (app.isLargeCache) telemetry.warning else MaterialTheme.colorScheme.primary
             )
@@ -669,6 +697,7 @@ private fun AppCacheRow(
 @Composable
 private fun CleaningProgressDialog(
     state: AutoCleanState,
+    onStartDeepAutoQueue: () -> Unit,
     onOpenSettings: () -> Unit,
     onConfirmDone: () -> Unit,
     onSkip: () -> Unit,
@@ -690,19 +719,23 @@ private fun CleaningProgressDialog(
         title = {
             Text(
                 text = when {
-                    state.status == AutoCleanStepStatus.COMPLETED -> "Cleaning Completed"
+                    state.status == AutoCleanStepStatus.COMPLETED -> "Turbo Cleaning Complete"
                     state.status == AutoCleanStepStatus.CANCELLED -> "Cleaning Cancelled"
-                    state.mode == CleaningMode.AUTOMATIC -> "Automatic Cache Cleaning"
+                    state.mode == CleaningMode.AUTOMATIC -> "Turbo Auto Cache Clean"
                     else -> "Manual Cache Cleaning"
                 }
             )
         },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                LinearProgressIndicator(
-                    progress = { state.progressFraction },
-                    modifier = Modifier.fillMaxWidth()
-                )
+                if (state.status == AutoCleanStepStatus.RUNNING && state.cleanedBytes == 0L && state.queue.isNotEmpty() && state.currentIndex == 0) {
+                    LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+                } else {
+                    LinearProgressIndicator(
+                        progress = { if (isFinished) 1f else state.progressFraction },
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
                 Text(
                     text = "${state.currentIndex.coerceAtMost(state.queue.size)} / ${state.queue.size} অ্যাপ • পরিষ্কার: ${formatBytes(state.cleanedBytes)}",
                     style = MaterialTheme.typography.labelLarge,
@@ -716,7 +749,11 @@ private fun CleaningProgressDialog(
                     if (!isFinished) {
                         HorizontalDivider()
                         Text(
-                            text = "Current: ${item.appName} (${formatBytes(item.cacheBytes)})",
+                            text = if (item.cacheBytes > 0L) {
+                                "Current: ${item.appName} (${formatBytes(item.cacheBytes)})"
+                            } else {
+                                "Current: ${item.appName}"
+                            },
                             style = MaterialTheme.typography.titleMedium
                         )
                     }
@@ -725,6 +762,16 @@ private fun CleaningProgressDialog(
         },
         confirmButton = {
             when {
+                isFinished && state.isDeepQueueReady -> {
+                    Button(
+                        onClick = onStartDeepAutoQueue,
+                        modifier = Modifier.testTag("start_deep_auto_queue_button")
+                    ) {
+                        Icon(Icons.Filled.Bolt, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Spacer(modifier = Modifier.width(4.dp))
+                        Text("Deep Auto-Queue")
+                    }
+                }
                 isFinished -> {
                     Button(onClick = onDismissCompleted, modifier = Modifier.testTag("clean_done_button")) {
                         Text("Done")
@@ -748,7 +795,11 @@ private fun CleaningProgressDialog(
             }
         },
         dismissButton = {
-            if (!isFinished) {
+            if (isFinished && state.isDeepQueueReady) {
+                TextButton(onClick = onDismissCompleted, modifier = Modifier.testTag("clean_done_button")) {
+                    Text("Done")
+                }
+            } else if (!isFinished) {
                 TextButton(onClick = onCancel) {
                     Text("Cancel")
                 }

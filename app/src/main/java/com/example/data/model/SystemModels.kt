@@ -7,21 +7,25 @@ data class PermissionStatus(
     val hasUsageAccess: Boolean = false,
     val hasNotificationAccess: Boolean = true
 ) {
-    /** Dashboard unlocks when Storage Access & Usage Access are granted. */
+    /** Dashboard unlocks when Core Storage Access is granted (Usage Access is optional). */
     val isDashboardUnlocked: Boolean
-        get() = hasStorageAccess && hasUsageAccess
+        get() = hasStorageAccess
 
-    /** Smart Cache Cleaner requires dedicated Usage Access permission. */
+    /** Smart Cache Cleaner works in Guided Mode with Storage Access, or Full Mode with Usage Access. */
     val isSmartCacheUnlocked: Boolean
+        get() = hasStorageAccess || hasUsageAccess
+
+    /** Exact per-app cache MB/GB measurement requires Usage Access. */
+    val hasExactCacheStats: Boolean
         get() = hasUsageAccess
 
-    /** Guided Automatic Cache Cleaning unlocks alongside Smart Cache (no Accessibility required). */
+    /** Guided Automatic Cache Cleaning works alongside Smart Cache. */
     val isAutoCleanUnlocked: Boolean
-        get() = hasUsageAccess
+        get() = hasStorageAccess || hasUsageAccess
 }
 
 data class CleaningSettings(
-    val turboModeEnabled: Boolean = false,
+    val turboModeEnabled: Boolean = true,
     val autoSkipIgnored: Boolean = true,
     val showSystemApps: Boolean = false,
     val minCacheThresholdMb: Int = 1,
@@ -70,10 +74,13 @@ data class CleanQueueItem(
 data class AutoCleanState(
     val status: AutoCleanStepStatus = AutoCleanStepStatus.IDLE,
     val mode: CleaningMode = CleaningMode.AUTOMATIC,
-    val turboMode: Boolean = false,
+    val turboMode: Boolean = true,
     val queue: List<CleanQueueItem> = emptyList(),
     val currentIndex: Int = 0,
     val cleanedBytes: Long = 0L,
+    val autoStorageFreedBytes: Long = 0L,
+    val autoRamFreedBytes: Long = 0L,
+    val isDeepQueueReady: Boolean = false,
     val statusMessage: String = ""
 ) {
     val currentItem: CleanQueueItem?

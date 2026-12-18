@@ -104,6 +104,7 @@ fun GeniusAiScreen(
     onCleaningSuggestions: () -> Unit,
     onPerformanceAnalysis: () -> Unit,
     onSendQuestion: (String) -> Unit,
+    onRetryOnline: () -> Unit,
     onClearChat: () -> Unit
 ) {
     val telemetry = LocalTelemetryColors.current
@@ -356,9 +357,9 @@ fun GeniusAiScreen(
                                     Spacer(modifier = Modifier.width(4.dp))
                                     Text(
                                         text = if (!uiState.isNetworkConnected) {
-                                            "Offline — Basic Local AI"
+                                            "No Internet — Offline Basic Mode"
                                         } else if (uiState.isOnlineMode) {
-                                            "Online Neural Mode"
+                                            "Online AI • Web Search Active"
                                         } else {
                                             "Offline Basic Mode"
                                         },
@@ -559,8 +560,13 @@ fun GeniusAiScreen(
                                         Spacer(modifier = Modifier.height(4.dp))
                                         Text(run.message, style = MaterialTheme.typography.bodyMedium)
                                         Spacer(modifier = Modifier.height(6.dp))
-                                        TextButton(onClick = { onToggleOnlineMode(false) }) {
-                                            Text("Switch to Offline Basic Mode")
+                                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                            Button(onClick = onRetryOnline) {
+                                                Text("Retry Online")
+                                            }
+                                            TextButton(onClick = { onToggleOnlineMode(false) }) {
+                                                Text("Offline Basic Mode")
+                                            }
                                         }
                                     }
                                 }

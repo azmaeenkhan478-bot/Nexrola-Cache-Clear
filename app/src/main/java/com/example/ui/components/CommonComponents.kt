@@ -42,10 +42,12 @@ import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Apps
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.FolderOpen
+import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.Notifications
 import androidx.compose.material.icons.filled.QueryStats
 import androidx.compose.material.icons.filled.Security
+import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -470,14 +472,22 @@ fun PermissionRequestDialog(
 
                 PermissionRowCard(
                     icon = Icons.Filled.QueryStats,
-                    title = "2. Usage Access (Smart Cache)",
-                    subtitle = "Smart Cache Cleaner-এর আলাদা Permission — অ্যাপ-ভিত্তিক Cache ও Usage দেখতে।",
+                    title = "2. Usage Access (Optional • Exact MB)",
+                    subtitle = "প্রতিটি অ্যাপের সঠিক Cache MB দেখতে সহায়ক (না দিলেও Guided Clean চলবে)।",
                     isGranted = permissions.hasUsageAccess,
                     tag = "perm_usage_button",
                     onAllow = {
                         SystemPermissionChecker.openUsageAccessSettings(context)
                     }
                 )
+
+                if (!permissions.hasUsageAccess) {
+                    RestrictedSettingsUsageCard(
+                        onOpenAppInfo = { SystemPermissionChecker.openAppSettings(context, context.packageName) },
+                        onOpenUsageAccess = { SystemPermissionChecker.openUsageAccessSettings(context) },
+                        showUsageButton = false
+                    )
+                }
 
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
                     PermissionRowCard(
@@ -493,9 +503,13 @@ fun PermissionRequestDialog(
                 }
 
                 val statusText = if (permissions.isDashboardUnlocked) {
-                    "Dashboard Unlocked — ব্যবহারের জন্য প্রস্তুত!"
+                    if (permissions.hasUsageAccess) {
+                        "Dashboard Unlocked — সব ফিচার সম্পূর্ণ চালু!"
+                    } else {
+                        "Dashboard Unlocked — Guided Mode-এ ব্যবহারের জন্য প্রস্তুত!"
+                    }
                 } else {
-                    "Dashboard Locked — Storage ও Usage Access অনুমতি দিন।"
+                    "Dashboard Locked — Storage অনুমতি দিন।"
                 }
                 StatusBadgeChip(
                     text = statusText,
@@ -587,6 +601,80 @@ private fun PermissionRowCard(
                         .testTag(tag)
                 ) {
                     Text("Allow")
+                }
+            }
+        }
+    }
+}
+
+@Composable
+fun RestrictedSettingsUsageCard(
+    onOpenAppInfo: () -> Unit,
+    onOpenUsageAccess: () -> Unit,
+    modifier: Modifier = Modifier,
+    showUsageButton: Boolean = true
+) {
+    val telemetry = LocalTelemetryColors.current
+    Card(
+        modifier = modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(16.dp),
+        colors = CardDefaults.cardColors(
+            containerColor = telemetry.warning.copy(alpha = 0.10f)
+        ),
+        border = BorderStroke(1.dp, telemetry.warning.copy(alpha = 0.45f))
+    ) {
+        Column(modifier = Modifier.padding(14.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Icon(
+                    imageVector = Icons.Filled.Info,
+                    contentDescription = "Restricted Settings Fix",
+                    tint = telemetry.warning,
+                    modifier = Modifier.size(20.dp)
+                )
+                Spacer(modifier = Modifier.width(8.dp))
+                Text(
+                    text = "\"App was denied access\" সমাধান (Android 13–16)",
+                    style = MaterialTheme.typography.labelLarge,
+                    fontWeight = FontWeight.Bold,
+                    color = telemetry.warning
+                )
+            }
+            Spacer(modifier = Modifier.height(6.dp))
+            Text(
+                text = "১) নিচের \"Open App Info\" চাপুন → ২) উপরের ডান কোণায় (⋮) মেনু থেকে \"Allow restricted settings\" দিন → ৩) তারপর \"Usage Access\" অন করুন। (অথবা এটি ছাড়াই Guided Clean ব্যবহার করুন)",
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            Spacer(modifier = Modifier.height(10.dp))
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                OutlinedButton(
+                    onClick = onOpenAppInfo,
+                    shape = RoundedCornerShape(12.dp),
+                    modifier = Modifier
+                        .weight(1f)
+                        .height(48.dp)
+                        .testTag("open_app_info_restricted_button")
+                ) {
+                    Icon(Icons.Filled.Settings, contentDescription = null, modifier = Modifier.size(16.dp))
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text("Open App Info (⋮)", maxLines = 1)
+                }
+                if (showUsageButton) {
+                    Button(
+                        onClick = onOpenUsageAccess,
+                        shape = RoundedCornerShape(12.dp),
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(48.dp)
+                            .testTag("open_usage_access_fix_button")
+                    ) {
+                        Icon(Icons.Filled.QueryStats, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text("Usage Access", maxLines = 1)
+                    }
                 }
             }
         }

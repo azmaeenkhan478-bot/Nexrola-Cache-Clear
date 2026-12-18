@@ -28,7 +28,7 @@ class SettingsDataStore(private val context: Context) {
 
     val settingsFlow: Flow<CleaningSettings> = context.dataStore.data.map { prefs ->
         CleaningSettings(
-            turboModeEnabled = prefs[Keys.TURBO_MODE] ?: false,
+            turboModeEnabled = prefs[Keys.TURBO_MODE] ?: true,
             autoSkipIgnored = prefs[Keys.AUTO_SKIP_IGNORED] ?: true,
             showSystemApps = prefs[Keys.SHOW_SYSTEM_APPS] ?: false,
             minCacheThresholdMb = prefs[Keys.MIN_CACHE_MB] ?: 1,

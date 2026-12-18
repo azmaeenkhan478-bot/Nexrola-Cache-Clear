@@ -177,12 +177,16 @@ class SmartCleanerViewModel(application: Application) : AndroidViewModel(applica
         _permissions.value = updated
 
         if (updated.isDashboardUnlocked) {
-            if (!prev.isDashboardUnlocked || !_cacheState.value.hasScannedOnce) {
+            if (!prev.isDashboardUnlocked || !_cacheState.value.hasScannedOnce || prev.hasUsageAccess != updated.hasUsageAccess) {
                 scanSmartCache()
                 refreshRamBackgroundApps()
                 refreshBatteryUsage()
                 refreshDeviceHealth()
-                _storageState.update { it.copy(overview = telemetryRepo.getStorageOverviewFast()) }
+                if (!_storageState.value.hasScannedOnce) {
+                    scanStorage()
+                } else {
+                    _storageState.update { it.copy(overview = telemetryRepo.getStorageOverviewFast()) }
+                }
             }
         } else {
             if (!updated.isSmartCacheUnlocked) {
@@ -192,18 +196,28 @@ class SmartCleanerViewModel(application: Application) : AndroidViewModel(applica
     }
 
     fun scanSmartCache() {
-        if (!_permissions.value.isSmartCacheUnlocked) return
+        val perms = _permissions.value
+        if (!perms.isSmartCacheUnlocked) return
         viewModelScope.launch {
             _cacheState.update { it.copy(isScanning = true, statusBanner = null) }
             val currentSettings = settings.value
             val ignored = ignoredDao.getIgnoredPackageNames().toSet()
             val apps = telemetryRepo.scanAppCaches(
                 includeSystemApps = currentSettings.showSystemApps,
-                ignoredPackages = ignored
+                ignoredPackages = ignored,
+                hasUsageAccess = perms.hasUsageAccess
             )
             val thresholdBytes = currentSettings.minCacheThresholdMb * 1024L * 1024L
+            var guidedAutoCount = 0
             val filtered = apps.map { app ->
-                app.copy(isSelected = !app.isIgnored && app.cacheBytes >= thresholdBytes && app.cacheBytes > 0L)
+                val selected = if (perms.hasUsageAccess) {
+                    !app.isIgnored && app.cacheBytes >= thresholdBytes && app.cacheBytes > 0L
+                } else {
+                    val pick = !app.isIgnored && !app.isSystemApp && guidedAutoCount < 6
+                    if (pick) guidedAutoCount++
+                    pick
+                }
+                app.copy(isSelected = selected)
             }
             recomputeCacheTotals(filtered, hasScannedOnce = true, isScanning = false)
         }
@@ -221,8 +235,9 @@ class SmartCleanerViewModel(application: Application) : AndroidViewModel(applica
     }
 
     fun selectAllCacheApps() {
+        val hasUsage = _permissions.value.hasUsageAccess
         val updated = _cacheState.value.allApps.map { app ->
-            app.copy(isSelected = !app.isIgnored && app.cacheBytes > 0L)
+            app.copy(isSelected = !app.isIgnored && (app.cacheBytes > 0L || !hasUsage))
         }
         recomputeCacheTotals(updated, hasScannedOnce = true, isScanning = false)
     }
@@ -288,7 +303,6 @@ class SmartCleanerViewModel(application: Application) : AndroidViewModel(applica
         if (selected.isEmpty()) return
 
         viewModelScope.launch {
-            val ownFreed = telemetryRepo.clearOwnAppCache()
             val turbo = settings.value.turboModeEnabled
             val targets = if (turbo) {
                 selected.sortedByDescending { it.cacheBytes }
@@ -296,29 +310,72 @@ class SmartCleanerViewModel(application: Application) : AndroidViewModel(applica
                 selected
             }
 
-            AutoCleanCoordinator.startSession(
-                context = context,
-                apps = targets,
-                mode = mode,
-                turboMode = turbo
-            ) { finalState ->
-                viewModelScope.launch {
-                    val cleanedCount = finalState.queue.count { it.cleaned }
-                    val totalFreed = finalState.cleanedBytes + ownFreed
-                    if (cleanedCount > 0 || totalFreed > 0L) {
-                        historyDao.insertHistory(
-                            CleaningHistoryEntity(
-                                mode = if (finalState.mode == CleaningMode.AUTOMATIC) "Automatic" else "Manual",
-                                appsCleanedCount = cleanedCount,
-                                bytesFreed = totalFreed,
-                                turboModeUsed = finalState.turboMode,
-                                summary = "${cleanedCount}টি অ্যাপ (${formatBytes(totalFreed)}) পরিষ্কার হয়েছে"
-                            )
+            if (mode == CleaningMode.AUTOMATIC) {
+                AutoCleanCoordinator.beginInstantTurboClean(targets, turbo)
+                val turboResult = telemetryRepo.performTurboAutoClean(targets.map { it.packageName })
+                val newRam = telemetryRepo.getRamInfoSnapshot(_ramState.value.ramInfo.historySamples)
+                _ramState.update { it.copy(ramInfo = newRam, lastFreedBytes = turboResult.freedRamBytes) }
+                _storageState.update { it.copy(overview = telemetryRepo.getStorageOverviewFast()) }
+
+                if (turboResult.freedStorageBytes > 0L || turboResult.freedRamBytes > 0L) {
+                    historyDao.insertHistory(
+                        CleaningHistoryEntity(
+                            mode = "Turbo Auto",
+                            appsCleanedCount = maxOf(turboResult.cleanedExternalAppsCount, 1),
+                            bytesFreed = turboResult.freedStorageBytes,
+                            turboModeUsed = turbo,
+                            summary = "⚡ Turbo Auto: ${formatBytes(turboResult.freedStorageBytes)} ক্যাশ + ${formatBytes(turboResult.freedRamBytes)} RAM পরিষ্কার"
                         )
-                    }
-                    scanSmartCache()
+                    )
+                }
+
+                AutoCleanCoordinator.finishInstantTurboClean(
+                    storageFreedBytes = turboResult.freedStorageBytes,
+                    ramFreedBytes = turboResult.freedRamBytes,
+                    hasRemainingApps = targets.isNotEmpty()
+                )
+                scanSmartCache()
+                refreshRamBackgroundApps()
+            } else {
+                val ownFreed = telemetryRepo.clearOwnAppCache()
+                AutoCleanCoordinator.startSession(
+                    context = context,
+                    apps = targets,
+                    mode = mode,
+                    turboMode = turbo
+                ) { finalState ->
+                    logDeepCleanHistory(finalState, ownFreed)
                 }
             }
+        }
+    }
+
+    fun startDeepAutoCleanQueue() {
+        val turbo = settings.value.turboModeEnabled
+        AutoCleanCoordinator.launchDeepQueueFromCurrent(
+            context = context,
+            turboMode = turbo
+        ) { finalState ->
+            logDeepCleanHistory(finalState, 0L)
+        }
+    }
+
+    private fun logDeepCleanHistory(finalState: AutoCleanState, extraBytes: Long) {
+        viewModelScope.launch {
+            val cleanedCount = finalState.queue.count { it.cleaned }
+            val totalFreed = finalState.cleanedBytes + extraBytes
+            if (cleanedCount > 0 || totalFreed > 0L) {
+                historyDao.insertHistory(
+                    CleaningHistoryEntity(
+                        mode = if (finalState.mode == CleaningMode.AUTOMATIC) "Turbo Deep" else "Manual",
+                        appsCleanedCount = cleanedCount,
+                        bytesFreed = totalFreed,
+                        turboModeUsed = finalState.turboMode,
+                        summary = "${cleanedCount}টি অ্যাপ (${formatBytes(totalFreed)}) পরিষ্কার হয়েছে"
+                    )
+                )
+            }
+            scanSmartCache()
         }
     }
 

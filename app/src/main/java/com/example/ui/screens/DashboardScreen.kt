@@ -146,10 +146,11 @@ fun DashboardScreen(
                                 fontWeight = FontWeight.Bold
                             )
                             Text(
-                                text = if (!isCacheUnlocked) {
-                                    "Cache: -- MB (Permission দরকার)"
-                                } else {
-                                    "Trash Ready: ${formatBytes(cacheState.totalCacheBytes)}"
+                                text = when {
+                                    !isUnlocked -> "Cache: -- MB (Storage Permission দিন)"
+                                    permissions.hasExactCacheStats -> "Trash Ready: ${formatBytes(cacheState.totalCacheBytes)}"
+                                    storageOverview.cacheBytes > 0L -> "Storage Cache: ${formatBytes(storageOverview.cacheBytes)}"
+                                    else -> "Guided Clean: ${cacheState.allApps.size} Apps Ready"
                                 },
                                 style = MaterialTheme.typography.bodyMedium,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -275,9 +276,11 @@ fun DashboardScreen(
                                         )
                                         Spacer(modifier = Modifier.height(4.dp))
                                         val totalCacheDisplay = when {
-                                            !isCacheUnlocked -> "-- MB"
+                                            !isUnlocked -> "-- MB"
                                             cacheState.isScanning -> "Scanning..."
-                                            else -> formatBytes(cacheState.totalCacheBytes)
+                                            permissions.hasExactCacheStats -> formatBytes(cacheState.totalCacheBytes)
+                                            storageOverview.cacheBytes > 0L -> formatBytes(storageOverview.cacheBytes)
+                                            else -> "${cacheState.allApps.size} Apps"
                                         }
                                         Row(verticalAlignment = Alignment.CenterVertically) {
                                             Text(
@@ -305,13 +308,13 @@ fun DashboardScreen(
 
                                 Spacer(modifier = Modifier.height(8.dp))
                                 Text(
-                                    text = if (!isUnlocked || !isCacheUnlocked) {
+                                    text = if (!isUnlocked) {
                                         "Permission দেওয়ার পর তথ্য দেখাবে"
                                     } else {
                                         "RAM ${formatBytes(ramInfo.usedBytes)}/${formatBytes(ramInfo.totalBytes)} • Storage ${storageOverview.usagePercent}% • ${batteryInfo.percentage}% (${String.format(Locale.US, "%.2fV", batteryInfo.voltageVolts)})"
                                     },
                                     style = MaterialTheme.typography.bodyMedium,
-                                    color = if (!isUnlocked || !isCacheUnlocked) telemetry.warning else Color(0xFF9FB3D1)
+                                    color = if (!isUnlocked) telemetry.warning else Color(0xFF9FB3D1)
                                 )
 
                                 Spacer(modifier = Modifier.height(14.dp))
@@ -347,8 +350,12 @@ fun DashboardScreen(
                     LargeTelemetryFeatureCard(
                         id = "smart_cache",
                         title = "Smart Cache Clear",
-                        primaryMetric = if (!isCacheUnlocked) "-- MB" else formatBytes(cacheState.totalCacheBytes),
-                        secondaryMetric = if (permissions.isAutoCleanUnlocked) "Auto + Manual" else "Manual Ready",
+                        primaryMetric = when {
+                            !isCacheUnlocked -> "-- MB"
+                            permissions.hasExactCacheStats -> formatBytes(cacheState.totalCacheBytes)
+                            else -> "${cacheState.allApps.size} Apps"
+                        },
+                        secondaryMetric = if (permissions.hasExactCacheStats) "Exact MB + Guided Auto" else "Guided Auto Ready",
                         icon = Icons.Filled.CleaningServices,
                         accent = telemetry.cyanAccent,
                         isLocked = !isCacheUnlocked,

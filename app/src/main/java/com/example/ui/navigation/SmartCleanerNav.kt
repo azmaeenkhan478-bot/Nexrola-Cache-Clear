@@ -10,6 +10,7 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
+import com.example.service.AutoCleanCoordinator
 import com.example.ui.components.PermissionRequestDialog
 import com.example.ui.screens.BatteryMonitorScreen
 import com.example.ui.screens.DashboardScreen
@@ -60,10 +61,11 @@ fun SmartCleanerNavHost(
     val showFirstLaunchDialog by mainVm.showFirstLaunchDialog.collectAsStateWithLifecycle()
     val aiUiState by aiVm.uiState.collectAsStateWithLifecycle()
 
-    // Re-evaluate all OS permissions & connectivity whenever user returns from Settings
+    // Re-evaluate all OS permissions, connectivity, and hands-free auto-clean queue on resume
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
         mainVm.refreshPermissionsAndScanIfUnlocked()
         aiVm.refreshConnectivity()
+        AutoCleanCoordinator.onHostResumed(context)
     }
 
     NavHost(
@@ -150,6 +152,7 @@ fun SmartCleanerNavHost(
                 onToggleIgnore = { mainVm.toggleIgnoreApp(it) },
                 onRemoveIgnored = { mainVm.removeIgnoredPackage(it) },
                 onStartClean = { mainVm.startCacheCleaning(it) },
+                onStartDeepAutoQueue = { mainVm.startDeepAutoCleanQueue() },
                 onOpenManualSettings = { mainVm.openCurrentManualAppSettings() },
                 onConfirmManualDone = { mainVm.confirmManualStepDone(it) },
                 onSkipStep = { mainVm.skipCurrentCleanStep() },
@@ -212,6 +215,7 @@ fun SmartCleanerNavHost(
                 onCleaningSuggestions = { aiVm.runCleaningSuggestions(mainVm.buildTelemetryContext()) },
                 onPerformanceAnalysis = { aiVm.runPerformanceAnalysis(mainVm.buildTelemetryContext()) },
                 onSendQuestion = { aiVm.sendPrompt(it, mainVm.buildTelemetryContext()) },
+                onRetryOnline = { aiVm.retryLastPrompt(mainVm.buildTelemetryContext()) },
                 onClearChat = { aiVm.clearChat() }
             )
         }

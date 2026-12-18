@@ -1,6 +1,9 @@
 package com.example.ui.viewmodel
 
 import android.app.Application
+import android.content.Context
+import android.net.ConnectivityManager
+import android.net.Network
 import android.util.Log
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
@@ -41,15 +44,41 @@ class GeniusAiViewModel(application: Application) : AndroidViewModel(application
 
     private val aiRepo = GeniusAiRepository(application.applicationContext)
     private val conversationHistory = mutableListOf<Content>()
+    private val connectivityManager =
+        application.applicationContext.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
+    private var lastUserPrompt: String? = null
 
     private val _uiState = MutableStateFlow(
         GeniusAiUiState(
             isNetworkConnected = aiRepo.isNetworkAvailable(),
-            isOnlineMode = aiRepo.isNetworkAvailable(),
+            isOnlineMode = true,
             isFastMode = true
         )
     )
     val uiState: StateFlow<GeniusAiUiState> = _uiState.asStateFlow()
+
+    private val networkCallback = object : ConnectivityManager.NetworkCallback() {
+        override fun onAvailable(network: Network) {
+            _uiState.update { it.copy(isNetworkConnected = true) }
+        }
+
+        override fun onLost(network: Network) {
+            _uiState.update { it.copy(isNetworkConnected = aiRepo.isNetworkAvailable()) }
+        }
+    }
+
+    init {
+        runCatching {
+            connectivityManager?.registerDefaultNetworkCallback(networkCallback)
+        }
+    }
+
+    override fun onCleared() {
+        super.onCleared()
+        runCatching {
+            connectivityManager?.unregisterNetworkCallback(networkCallback)
+        }
+    }
 
     fun warmUpAiEngine() {
         viewModelScope.launch(Dispatchers.Default) {
@@ -79,7 +108,14 @@ class GeniusAiViewModel(application: Application) : AndroidViewModel(application
 
     fun clearChat() {
         conversationHistory.clear()
+        lastUserPrompt = null
         _uiState.update { it.copy(messages = emptyList(), runState = AiRunState.Idle) }
+    }
+
+    fun retryLastPrompt(telemetry: DeviceTelemetryContext) {
+        val prompt = lastUserPrompt ?: return
+        _uiState.update { it.copy(isOnlineMode = true) }
+        sendPrompt(prompt, telemetry)
     }
 
     fun runSmartDeviceAnalysis(telemetry: DeviceTelemetryContext) {
@@ -107,6 +143,7 @@ class GeniusAiViewModel(application: Application) : AndroidViewModel(application
         val trimmed = prompt.trim()
         if (trimmed.isEmpty()) return
 
+        lastUserPrompt = trimmed
         val startTimeMs = System.currentTimeMillis()
         val userMsg = AiChatMessage(
             id = UUID.randomUUID().toString(),
@@ -124,7 +161,7 @@ class GeniusAiViewModel(application: Application) : AndroidViewModel(application
             )
         }
 
-        // Offline Basic Mode (explicit toggle or offline network)
+        // Offline Basic Mode ONLY when user explicitly toggles Offline Mode OR device truly has no network
         if (!_uiState.value.isOnlineMode || !isConnected) {
             val offlineText = aiRepo.generateOfflineBasicResponse(trimmed, telemetry)
             val elapsed = (System.currentTimeMillis() - startTimeMs).coerceAtLeast(1L)
@@ -145,7 +182,7 @@ class GeniusAiViewModel(application: Application) : AndroidViewModel(application
             return
         }
 
-        // Online AI Mode via Firebase AI Logic (Ultra-fast streaming in Fast Mode)
+        // Online AI Mode via Firebase AI Logic + Google Search Grounding
         viewModelScope.launch {
             try {
                 val reply = aiRepo.streamAnalysis(
